@@ -1,0 +1,704 @@
+---
+title: "Data Analysis Replication Assignment"
+author: "Megan Do"
+date: "03/18/2026"
+format: html
+toc: true
+toc-location: left
+link-external-icon: true
+link-external-newwindow: true
+editor_options: 
+  chunk_output_type: console
+---
+
+```{r setup}
+#| output: false
+
+# set options to format the document in a consistent way
+knitr::opts_chunk$set(warning = FALSE, 
+                      message = FALSE, 
+                      fig.align = "center",
+                      fig.path = "images/")
+
+# load in required packages
+library(tidyverse)
+library(ggplot2)
+library(sf)
+library(basemaps)
+library(viridis)
+# devtools::install_github("yutannihilation/ggsflabel")
+library(ggsflabel)
+library(ggspatial)
+library(patchwork)
+library(pointblank)
+```
+
+## Introduction
+> This assignment is based on Cook, Holbrook, & Schmitt's (2025) ***Patterns and implications of spatial covariation in herbivore functions on resilience of coral reefs.*** [https://doi.org/10.1038/s41598-024-83672-1](https://doi.org/10.1038/s41598-024-83672-1)
+
+***Introduction.*** Herbivores play a crucial role in regulating macroalgae dominance on coral reefs through two ways: grazing (i.e., consuming turf algae) and browsing (i.e., consuming mature macroalgae). Most importantly, browsers are widely regarded as responsible for reversing coral-to-macroalgae state shifts on coral reefs, contributing to reef resilience. Cook, Holbrook, & Schmitt (2025) explore the spatial patterns of covariation in herbivore grazing and browsing, and their consequences on state shifts, on coral reefs in Moorea, French Polynesia.
+
+***Methods.*** Twenty study sites were chosen along Moorea's north shore: ten on the fringing reef, ten on the mid-lagoon. At each site, rates of grazing and browsing were quantified by deploying feeding assays of turf and macroalgae, respectively (see below for further detail). Other biological, physical, and community data were quantified at each site but are outside the scope of this assignment. Lastly, a field experiment was conducted along a natural gradient in browsing intensity to assess the reversibility of a coral-to-macroalgae state shift (see below for further detail).  
+
+***Results.*** Of the study sites, many had moderate to high levels of grazing, whereas many had low or moderate levels of browsing (Fig. 1). Grazing was significantly higher on mid-lagoon reefs than fringing reefs, however, no significant difference was observed for browsing between habitats (Fig. 2). There was little correlation between grazing and browsing rates at each site, but the sites clustered into three of four possible herbivory regimes: (1) low grazing-low browsing, (2) high grazing-low browsing, and (3) high grazing-high browsing (Fig. 3). Experiments revealed that spatial variation in reversibility is highly related to browsing intensity (i.e., sites with low browsing are likely to remain in a macroalgae state while sites with high browsing could return to the coral state) (Fig. 5). 
+
+***Data Analysis Replication.*** Here, I try and replicate some of the analyses that were performed in Cook, Holbrook, & Schmitt (2025):  
+
+* Visualizations
+  + [Figure 1](#figure-1)
+  + [Figure 2](#figure-2)
+  + [Figure 3](#figure-3)
+* Inferential Statistical Analyses
+  + [Pearson's Correlation Coefficient](#pearson)
+  + [Two-Sample T-Test](t-test)
+  + [Wilcoxon's Test](t-test)
+* [Descriptive Statistical Analyses](#descriptive)
+  + Mean
+  + Standard Deviation
+  + Standard Error
+
+## Visualization of Data
+To visualize the data, we first have to load in the datasets we will be using.
+
+#### 1) Full Dataset
+```{r full dataset}
+full <- read_csv("data/siteDat_2017_25.10.2021.csv")
+head(full)
+```
+This dataset has biological and physical data quantified at each of the 20 sites in 2017 used to assess spatial patterns in herbivory and explore environmental correlates. Variables include: rates of grazing and browsing, biomass and taxonomic composition of the herbivorous fish community, benthic community composition, productivity of algal turf and macroalgae, nutrient enrichment, and proximity to the reef crest and deep-water channels. View the [Glossary](#full-glossary) to learn more about this dataset and its variables.
+
+#### 2) Browsing Summary Dataset
+```{r browsing dataset}
+browsing <- read_csv("data/browsing_site-summary-stats.csv")
+head(browsing)
+```
+This dataset is a summary of the browsing assays at each of the 20 study sites. Three trials of browsing assays (N = 5 replicates) were conducted by quantifying percent consumption of 15 cm *Sargassum* stipe after 24 hours. All replicates were pooled (N = 15 replicates per site) and averaged for each site. The columns you see in this dataset correspond to the mean browsing rate, standard deviation, standard error, and confidence interval. View the [Glossary](#browsing-glossary) to learn more about this dataset and its variables.  
+*Note: The confidence level (e.g., 95%, 99%) was not listed in the metadata.*  
+
+#### 3) Grazing Summary Dataset
+```{r grazing dataset}
+grazing <- read_csv("data/grazing_site-summary-stats.csv")
+head(grazing)
+```
+This dataset is a summary of the grazing assays at each of the 20 study sites. Two trials of grazing assays (N = 5 replicates) were conducted by quantifying percent consumption of turf after 3 hours. All replicates were pooled (N = 10 replicates per site) and averaged for each site. The columns you see in this dataset correspond to the mean grazing rate, standard deviation, standard error, and confidence interval. View the [Glossary](#grazing-glossary) to learn more about this dataset and its variables.  
+*Note: The confidence level (e.g., 95%, 99%) was not listed in the metadata.*  
+
+#### 4) Raw Macroalgae Experiment Dataset
+```{r algae dataset}
+algae <- read_csv("data/HR_algae_density_raw.csv")
+head(algae)
+```
+This dataset is the raw data from a 10-day macroalgae experiment. Five sites were selected based on a gradient in browsing intensity from the assays described above. At each site, initial and final densities of adult *Turbinaria* species were recorded after being exposed to herbivores for 10 days. View the [Glossary](#algae-glossary) to learn more about this dataset and its variables.
+
+## Data Wrangling
+To replicate the analyses, we first have to do some data wrangling to make sure we have all of the information we need in the correct format to work with.   
+
+The sites in the figures are numbered 1-20, so we have to renumber the sites in the datasets to match those in the paper.
+```{r new site numbers}
+# load in the new site numbers dataset
+  # this dataset matches the old site numbers with the new site numbers
+new_site_numbers <- read_csv("data/new_site_numbers.csv")
+head(new_site_numbers)
+
+# merge the new site numbers with the browsing and grazing datasets
+browsing <- browsing %>%
+  left_join(new_site_numbers) %>%
+  mutate(New_site = factor(New_site)) # factor() assigns an internal order to our site numbers to make sure they are displayed in our plots in ascending order 
+  
+grazing <- grazing %>%
+  left_join(new_site_numbers) %>%
+  mutate(New_site = factor(New_site))
+head(grazing)
+```
+  
+We also have to add in the latitude and longitude of each site.
+```{r coordinates}
+# merge the site coordinates with each dataset
+browsing <- full %>%
+  select(Site, Lon, Lat) %>%
+  right_join(browsing)
+
+grazing <- full %>%
+  select(Site, Lon, Lat) %>%
+  right_join(grazing)
+head(grazing)
+```
+
+
+## Statistical Replications/Reanalyses
+
+### Figure 1 {#figure-1}
+> "Maps showing percent consumption (mean ± SE) of (a) turf assays after 3 h (N = 10 replicates per site) (i.e., grazing rate) and (b) macroalgae assays after 24 h (N = 15 replicates per site) (i.e., browsing rate) across the twenty sites. Yellow denotes high rates of herbivory and blue indicates low rates. Bar plots show the same rates of (c) grazing and (d) browsing at the twenty sites ordered from west to east. Bars are colored according to reef habitat."
+
+To replicate Figures 1a and 1b, we need to create a map of the study sites in Moorea, label the sites, and color them by their respective grazing and browsing rates. This can be done using the `sf` package, which allows you to select a basemap layer (e.g., Esri World Imagery) for a bounded box of coordinates and add markers at specific coordinates.
+
+```{r basemap}
+#| fig-width: 6
+#| fig-height: 1.5
+#| out-width: 100%
+
+# set basemap layer
+bbox <- st_bbox(c(xmin = -149.892931, xmax = -149.754138, ymax = -17.467554, ymin = -17.501887), crs = st_crs(4326)) # set edges of map
+ext <- st_transform(bbox, crs = st_crs(3857)) # transform to coordinates used by esri
+set_defaults(map_service = "esri", map_type = "world_imagery") # set map background
+bm <- basemap_ggplot(ext, verbose = FALSE) # create basemap
+bm
+```
+
+```{r figure 1a}
+#| fig-width: 6
+#| fig-height: 1.5
+#| out-width: 100%
+
+### FIGURE 1a
+grazing.sf <- st_as_sf(grazing, coords = c("Lon", "Lat"), crs = 4326) # convert to an sf object
+grazing.sf.3857 <- st_transform(grazing.sf, 3857) # convert to same coordinate system as basemap
+
+fig.1a.replicate <- bm + 
+  
+  # add point data colored by grazing rate
+  geom_sf(data = grazing.sf.3857, aes(fill = "black"), size = 4.5) + # add black outline to points
+  geom_sf(data = grazing.sf.3857, aes(color = Grazing), size = 4) + # add points
+  scale_color_viridis_c(option = "plasma", name = "Grazing\nRate") + # format legend
+  
+  # add site labels that repel off points using {ggsflabel}
+  geom_sf_text_repel(data = grazing.sf.3857,
+                     aes(label = New_site),
+                     color = "white",
+                     fontface = "bold",
+                     force = 1.5,
+                     point.padding = 2,
+                     size = 3) +
+  
+  # add scalebar using {ggspatial}
+  annotation_scale(location = "tl", # top left of figure
+                 width_hint = 0.1, # sets proportion of plot area scalebar should occupy
+                 height = unit(0.02, "cm"),
+                 pad_x = unit(0.4, "cm"),
+                 pad_y = unit(0.6, "cm"),
+                 line_width = 0, # creates a solid bar with no ticks
+                 text_col = NA,
+                 line_col = "white",
+                 bar_cols = c("white")) +
+  # add text to scalebar
+  annotate("text", 
+           x = -16684900,
+           y = -1976150,
+           label = "1 km",
+           color = "white",
+           size = 2.5) +
+  
+  # aesthetics
+  theme_void() +
+  theme(legend.position = "left",
+        legend.box.background = element_rect(color = "black", fill = NA), # creates a black outline around the legend
+        legend.margin = margin(6, 6, 6, 6),
+        legend.key.height = unit(12, "pt"),
+        legend.text = element_text(size = 6, face = "italic"),
+        legend.title = element_text(size = 9)) +
+  
+  # crop the map view (basemaps have set "tiles" that they must conform to, so have to crop afterwards)
+  coord_sf(xlim = c(-16685300, -16674200),
+           ylim = c(-1979327, -1975320))
+
+fig.1a.replicate
+```
+
+```{r figure 1b}
+#| fig-width: 6
+#| fig-height: 1.5
+#| out-width: 100%
+
+### FIGURE 1b
+browsing.sf <- st_as_sf(browsing, coords = c("Lon", "Lat"), crs = 4326) # convert to an sf object
+browsing.sf.3857 <- st_transform(browsing.sf, 3857) # convert to same coordinate system as basemap
+
+fig.1b.replicate <- bm +
+  
+  # add point data colored by browsing rate
+  geom_sf(data = browsing.sf.3857, aes(fill = "black"), size = 4.5) + # add black outline to points
+  geom_sf(data = browsing.sf.3857, aes(color = Browsing), size = 4) + # add points
+  scale_color_viridis_c(option = "plasma", # format legend
+                        name = "Browsing\nRate",
+                        breaks = c(20,40,60,80,100),
+                        limits = c(0,100)) +
+  
+  # add site labels that repel off points using {ggsflabel}
+  geom_sf_text_repel(data = browsing.sf.3857,
+                     aes(label = New_site),
+                     color = "white",
+                     fontface = "bold",
+                     force = 1.5,
+                     point.padding = 2,
+                     size = 3) +
+  
+  # add scalebar using {ggspatial}
+  annotation_scale(location = "tl", # top left of figure
+                 width_hint = 0.1, # sets proportion of plot area scalebar should occupy
+                 height = unit(0.02, "cm"),
+                 pad_x = unit(0.4, "cm"),
+                 pad_y = unit(0.6, "cm"),
+                 line_width = 0, # creates a solid bar with no ticks
+                 text_col = NA,
+                 line_col = "white",
+                 bar_cols = c("white")) +
+  # add text to scalebar
+  annotate("text", 
+           x = -16684900,
+           y = -1976150,
+           label = "1 km",
+           color = "white",
+           size = 2.5) +
+  
+  # aesthetics
+  theme_void() +
+  theme(legend.position = "right",
+        legend.box.background = element_rect(color = "black", fill = NA), # creates a black outline around the legend
+        legend.margin = margin(6, 6, 6, 6),
+        legend.key.height = unit(12, "pt"),
+        legend.text = element_text(size = 6, face = "italic"),
+        legend.title = element_text(size = 9)) +
+  
+  # crop the map view (basemaps have set "tiles" that they must conform to, so have to crop afterwards)
+  coord_sf(xlim = c(-16685300, -16674200),
+           ylim = c(-1979327, -1975320))
+  
+fig.1b.replicate
+```
+
+To replicate Figures 1c and 1d, we need to create barplots of grazing and browsing rates, respectively, at each site. We also need to add error bars (± SE) and color by reef habitat.
+```{r figure 1c}
+#| out-width: "50%"
+
+### FIGURE 1c
+fig.1c.replicate <- grazing %>%
+  ggplot(aes(x = New_site, y = Grazing, fill = Habitat)) +
+  geom_bar(stat = "identity") +
+  
+  # add error bars
+  geom_errorbar(aes(ymin = Grazing-SE, ymax = Grazing+SE), width = 0.2) +
+  
+  # aesthetics
+  scale_fill_manual(values = c("#7ac4cd", "#548589")) +
+  xlab("Site") +
+  ylab("Grazing rate") +
+  scale_x_discrete(breaks = unique(grazing$New_site)) +
+  scale_y_continuous(expand = expansion(mult = 0)) + # eliminates any extra vertical whitespace
+  theme_classic() +
+  theme(axis.text.x = element_text(angle = 45),
+        axis.title.y = element_text(size = 14, face = "bold", color = "gray30"))
+
+fig.1c.replicate
+```
+  
+```{r figure 1d}
+#| out-width: "50%"
+
+### FIGURE 1d
+fig.1d.replicate <- browsing %>%
+  ggplot(aes(x = New_site, y = Browsing, fill = Habitat)) +
+  geom_bar(stat = "identity") +
+  
+  # add error bars
+  geom_errorbar(aes(ymin = Browsing-SE, ymax = Browsing+SE), width = 0.2) +
+  
+  # aesthetics
+  scale_fill_manual(values = c("#7ac4cd", "#548589")) +
+  xlab("Site") +
+  ylab("Browsing rate") +
+  scale_x_discrete(breaks = unique(browsing$New_site)) +
+  scale_y_continuous(expand = expansion(mult = 0), limits = c(0,100), breaks = c(0,25,50,75,100)) + # eliminates any extra vertical whitespace and sets axis ticks
+  theme_classic() +
+  theme(axis.text.x = element_text(angle = 45),
+        axis.title.y = element_text(size = 14, face = "bold", color = "gray30"))
+
+fig.1d.replicate
+```
+
+
+Putting it all together using `patchwork`, here is my version of Figure 1!
+```{r figure 1 replicate}
+#| fig-width: 12
+#| fig-height: 6
+#| out-width: "100%"
+
+fig.1 <- 
+  # format plot layout
+  wrap_elements(fig.1a.replicate) + wrap_elements(fig.1b.replicate) + (fig.1c.replicate + theme(legend.position = "none")) + (fig.1d.replicate + theme(legend.position = "right")) +
+  
+  # adjust relative heights of top and bottom rows
+  plot_layout(heights = c(0.5,0.8)) +
+  
+  # add annotations
+  plot_annotation(tag_levels = "a",
+                  tag_prefix = "(",
+                  tag_suffix = ")") &
+  theme(plot.tag = element_text(face = "bold"),
+        plot.margin = margin(0,0,0,0))
+
+fig.1
+```
+
+And here is Figure 1 from the paper for comparison.
+```{r figure 1}
+#| echo: false
+knitr::include_graphics("images/Figure-1.webp")
+```
+
+### Inferential Statistical Analysis {#pearson}
+> "Covariation between grazing and browsing across sites was determined using Pearson’s correlation coefficient. Grazing and browsing rates were not spatially correlated with each other across the twenty sites (Pearson’s r = 0.36, p = 0.12)."
+
+Pearson's correlation coefficient determines how closely two variables are related. Negative values indicate a negative linear correlation, positive values denote a positive linear correlation. The `cor.test()` function can be used to calculate Pearson's correlation coefficient between grazing and browsing at each site. 
+```{r pearson}
+### PEARSON'S CORRELATION COEFFICIENT
+pearson <- cor.test(grazing$Grazing, browsing$Browsing, method = "pearson")
+pearson
+```
+Pearson's *r* = 0.36, *p* = 0.12. These results are consistent with those of the paper and indicate that there is no correlation between grazing and browsing at each site.  
+  
+### Figure 2 {#figure-2}
+> "Boxplots showing rates of (a) grazing and (b) browsing at the twenty sites grouped by habitat (N = 10 sites per habitat). Black lines within boxes are medians in grazing or browsing. Lower and upper box boundaries are 25th and 75th percentiles, respectively. Grey circles indicate the average rate of grazing or browsing at a site."
+
+To replicate Figures 2a and 2b, we need to create boxplots of grazing and browsing rates, respectively, at each habitat. We also need to add the original data as points on the plot using `geom_jitter().`
+```{r figure 2a}
+#| out-width: "60%"
+
+### FIGURE 2a
+fig.2a.replicate <- grazing %>%
+  ggplot(aes(x = Habitat, y = Grazing, fill = Habitat)) +
+  geom_boxplot() +
+  geom_jitter(alpha = 0.4, width = 0.3) +
+  
+  # aesthetics
+  scale_fill_manual(values = c("#7ac4cd", "#548589")) +
+  theme_classic() +
+  scale_y_continuous(limits = c(0,100), n.breaks = 5) +
+  ylab("Grazing Rate") +
+  labs(title = "Grazing Rate") +
+  theme(axis.text.x = element_text(size = 11),
+        axis.text.y = element_text(size = 11),
+        legend.text = element_text(size = 10)) +
+  annotate("text", x = 2, y = 100, label = "T test, t(11) = -2.5, p = 0.03") # add t-test results to plot
+
+fig.2a.replicate
+```
+
+```{r figure 2b}
+#| out-width: "60%"
+
+### FIGURE 2b
+fig.2b.replicate <- browsing %>%
+  ggplot(aes(x = Habitat, y = Browsing, fill = Habitat)) +
+  geom_boxplot() +
+  geom_jitter(alpha = 0.4, width = 0.3) +
+  
+  # aesthetics
+  scale_fill_manual(values = c("#7ac4cd", "#548589")) +
+  theme_classic() +
+  scale_y_continuous(limits = c(0,100), n.breaks = 5) +
+  ylab("Browsing Rate") +
+  labs(title = "Browsing Rate") +
+  theme(axis.text.x = element_text(size = 11),
+        axis.text.y = element_text(size = 11),
+        legend.text = element_text(size = 10)) +
+  annotate("text", x = 2, y = 100, label = "Wilcoxon, W = 48, p = 0.91") # add Wilcoxon's test results to plot
+
+fig.2b.replicate
+```
+  
+Putting it all together using `patchwork`, here is my version of Figure 2!
+```{r figure 2 replicate}
+#| fig-width: 6
+#| fig-height: 8
+#| out-width: "55%"
+
+fig.2 <- 
+  # format plot layout
+  fig.2a.replicate / fig.2b.replicate + 
+  
+  # collect legends
+  plot_layout(guides = "collect") +
+  
+  # add annotations
+  plot_annotation(tag_levels = "a",
+                  tag_prefix = "(",
+                  tag_suffix = ")") &
+  theme(plot.tag = element_text(face = "bold"))
+
+fig.2
+```
+
+And here is Figure 2 from the paper for comparison.
+```{r figure 2}
+#| out-width: "50%"
+#| echo: false
+knitr::include_graphics("images/Figure-2.webp")
+```
+
+### Inferential Statistical Analysis {#t-test}
+> "However, grazing – but not browsing – differed between habitats; grazing was higher on mid-lagoon reefs than fringing reefs (grazing: t(11) = 2.5, p < 0.05), browsing: Wilcoxon’s test W = 48, p = 0.9) (Fig. 2)."   *Note: There was no mention of running a t-test or Wilcoxon's test in the methods.*
+
+T-tests are used to compare the means of two independent populations. The `t.test()` function can be used to compare the grazing rate means of each habitat.
+```{r t-test}
+### TWO SAMPLE T-TEST
+t <- t.test(Grazing ~ Habitat, data = grazing)
+t
+```
+*t* = -2.5, *p* = 0.03. This p-value differs from the one presented in Figure 2a, p = 0.01. However, both p-values indicate that grazing significantly differs between the fringe and mid-lagoon habitats.  
+
+Wilcoxon's test is used to compare two samples by determining if their population medians differ. It was used here for browsing as it is more suitable for non-normal data (see Figure 2b) than a t-test.  The `wilcox.test()` function can be used to compare the browsing rate medians of each habitat.
+```{r wilcoxon test}
+### WILCOXON'S TEST
+wilcox <- wilcox.test(Browsing ~ Habitat, data = browsing)
+wilcox
+```
+Wilcoxon's test *W* = 48, *p* = 0.91. These results are consistent with those of the paper and indicate that there is no significant difference between browsing at the two habitats.
+
+### Figure 3 {#figure-3}
+> Spatial covariation between grazing and browsing rates across the twenty sites. Values are the site averages shown in Fig. 1. Grazing rate is mean percent consumption of turf assays after 3 h and browsing rate is mean percent consumption of macroalgae assays after 24 h.
+
+To replicate Figure 3, we need to create a scatterplot with grazing rate on the x-axis and browsing rate on the y-axis. The plot also has to be divided into four sections, representing each of the four possible herbivory regimes.
+```{r figure 3 replicate}
+#| fig-width: 5
+#| fig-height: 5
+#| out-width: "52%"
+
+fig.3 <- full %>%
+  ggplot(aes(x = Grazing, y = PercConsumed)) +
+  geom_point(fill = "gray34", alpha = 0.5, size = 5, shape = 21, stroke = NA) +
+  
+  # aesthetics
+  theme_classic() +
+  scale_y_continuous(limits = c(0,105), n.breaks = 5, expand = c(0,0)) + # expand = makes axes meet at (0,0)
+  scale_x_continuous(limits = c(0,105), n.breaks = 5, expand = c(0,0)) +
+  xlab("Grazing rate") +
+  ylab("Browsing rate") +
+  theme(axis.title = element_text(size = 18, face = "bold", color = "gray34"),
+        axis.line = element_line(linewidth = 0.7),
+        axis.text = element_text(size = 12, color = "gray34")) +
+  
+  # add vertical and horizontal lines to divide plot into quadrants
+  geom_vline(xintercept = 50, color = "lightgray", size = 0.7) +
+  geom_hline(yintercept = 50, color = "lightgray", size = 0.7)
+
+fig.3
+```
+
+And here is Figure 3 from the paper for comparison.
+```{r figure 3}
+#| echo: false
+#| out-width: "50%"
+knitr::include_graphics("images/Figure-3.png")
+```
+
+### Descriptive Statistical Analysis {#descriptive}
+> "After 10 days, the average density of adult Turbinaria within experimental communities in low browsing areas either did not change or decreased by only 6% (Fig. 5a).... By contrast, herbivores in the high browsing site removed 84 ± 9% (mean ± SE) of Turbinaria and in some plots completely removed macroalgal communities, suggesting high potential for reversibility if a shift were to occur (Fig. 5b tan and green quadrants)."
+
+The mean, standard deviation, and standard error of the percent change in density of adult *Turbinaria* can be calculated from the experimental observations of initial and final densities.
+```{r mean sd and se}
+# it's easier to work with the data if "Initial" and "Final" densities are in their own columns
+algae_summary <- algae %>%
+  spread(key = timepoint, value = density_turb_adult)
+
+# percent change in density of adult Turbinaria was calculated for each replicate using the equation (Final – Initial) / Initial × 100.
+algae_summary <- algae_summary %>%
+  mutate(perc_change_density = (Final - Initial)/Initial * 100) %>%
+  group_by(site, treatment) %>%
+  summarise(N = sum(!is.na(Final) & Initial != 0), # count the number of assays for each treatment
+            mean = mean(perc_change_density, na.rm = TRUE),
+            sd = sd(perc_change_density, na.rm = TRUE),
+            se = sd/sqrt(N))
+algae_summary
+```
+
+It is unclear what the *palatable* vs. *unpalatable* treatments are in this study. However, it is inferred that only the *unpalatable* statistics are reported in the paper. For example, looking at only the *unpalatable* treatments, we find the values for *percent change in adult Turbinaria density* that are visualized in Figure 5a. 
+```{r unpalatable}
+# filter for only the "unpalatable" treatment
+algae_unpalatable <- algae_summary %>%
+  filter(treatment == "Unpalatable")
+algae_unpalatable
+```
+Here, we see the values reported in the paper of a 6% decrease in low browsing areas (i.e., Ava_Iti_West) and 84 ± 9% in high browsing areas (i.e., Pharmacy_West) of *Turbinaria* density.
+
+And here is Figure 5 from the paper for comparison.
+```{r figure 5}
+#| echo: false
+#| out-width: "50%"
+knitr::include_graphics("images/Figure-5.webp")
+```
+
+## Summary/Discussion
+
+**Success of Analysis Replications**  
+***Figure 1.*** Cook, Holbrook, & Schmitt (2025) stated that they used the 'sf' package in R to create their maps for Fig. 1a and 1b, so I attempted to do the same. This was probably the most challenging figure to make as the other corresponding packages were not listed in the methods. To create the basemap, I first attempted to use the `ggmap` package, as that was what was suggested through some research. However, in order to use the Google Maps interface, as in Figures 1a and 1b, Google requires users to register and pay for an API. Blocked by the paywall, I then switched to the `mapview` and `leaflet` packages, which provided an interactive view of the study sites. However, this was more complex and did not involve the `sf` package listed in the paper — but a great learning experience! Thus, I switched back to the `sf` package and found the `basemaps ` package that satisfied the basemap requirements. It runs through Esri World Imagery, not Google Maps, but is essentially the same. Once the basemap was in place, adding the site points colored by grazing and browsing rates was simple. The map formatting, on the other hand, proved quite difficult. I resorted to using the `ggsflabel` package to repel the site labels off the points, but was unable to determine the seed of the maps in the original paper, thus why the labels are repelled a little differently in my replication. I also then needed to add a scale bar with the `ggspatial` package, but it was only allowing the label to be 1000 m, not 1 km, so I needed to add and position the text manually. The legend was also quite challenging to format, and I was unable to figure out how to position the legend directly next to the plot without any white space. I presume that this was done outside of R, such as in Inkscape or Adobe Illustrator. The bar plots were quite simple to replicate with very minor difficulties, such as font size and spacing, but overall, I'm happy with how they turned out. Putting it all together with `patchwork` was relatively simple, but it was difficult to find a way to expand the map images without affecting the bar plots. I attempted to change the heights, save the plots as images using `ggsave()`, and use the `figpatch` package, but all of those attempts were unsuccessful. The only way that was close was by tinkering with the `fig-width` and `fig-height` attributes in the code chunk options. Overall, I think this was a great way for me to learn about working with maps in R and I'm happy with how my replication of Figure 1 turned out!
+
+***Inferential Statistical Analysis - Pearson's Correlation Coefficient.*** The covariation between grazing and browsing across sites was determined using Pearson's correlation coefficient with the `cor.test()` function. The replicated output was exactly the same as the reported statistic.
+
+***Figure 2.*** Figure 2 was relatively simple to replicate and there was no missing information for the analyses. Of course, `geom_jitter()` jitters points randomly, so it would be difficult to position the points in the exact spot as those in the paper, but the general locations are consistent. The only issue I encountered was positioning the text on Fig. 2a, as positioning the text any higher would result in it being outside of the scale range. Therefore, my text overlaps with the points ever so slightly. 
+
+***Inferential Statistical Analysis - Two Sample T-test & Wilcoxon's Test.*** These analyses were not listed in the methods section of the paper, but reported in the results. However, running these tests was fairly easy using the `t.test()` and `wilcox.test()` functions. The Wilcoxon test resulted in statistics consistent with those of the paper, however, the t-test outputted a slightly higher p-value than the one reported in Fig. 2a. I am unsure as to why this would occur, unless the authors were assuming equal variance or running a one-tailed t-test, but there would be no reasoning behind either of these methods. Overall, though, the statistics were similar and resulted in the same conclusion.
+
+***Figure 3.*** Figure 3 was also relatively easy to replicate — the only challenge was finding a way for the axes to meet at (0,0). Other than that, the only difference is the overlap of two points in the lower right quadrant. My replicate has the points directly overlapping, whereas the original figure has two points in separate spatial space with minimal overlap. I am unsure as to why this would occur... I checked the site labels using `geom_label_repel()` from the `ggrepel` package and found that the two overlapping points in my plot were Sites 152 and 166. Knowing this, I skimmed the grazing, browsing, and full datasets to see if there was any error, but no, all of the values were consistent and should show overlap. Therefore, I am unable to conclude the reason as to why the plot from the original paper is different from my replicated figure.
+
+***Descriptive Statistical Analysis - Mean, SD, and SE.*** The equation used to calculate the percent change in density of adult *Turbinaria* was provided in the paper. What was unclear, though, was the difference between the palatable and unpalatable treatments in the dataset. There was no mention of these two different treatments in the paper, but it can be inferred that only the unpalatable treatment was considered for all downstream analyses. Filtering for only the unpalatable treatment, my statistics for the mean, standard deviation, and standard error aligned with those listed in the results and visualized in Fig. 5a. 
+
+## References
+Cook, D.T., Holbrook, S.J. & Schmitt, R.J. Patterns and implications of spatial covariation in herbivore functions on resilience of coral reefs. *Sci Rep* **15**, 1176 (2025). [https://doi.org/10.1038/s41598-024-83672-1](https://doi.org/10.1038/s41598-024-83672-1)
+
+Moorea Coral Reef LTER and D.T. Cook. 2025. MCR LTER: Coral Reef: Patterns and implications of spatial covariation in herbivore functions on resilience of coral reefs ver 1. Environmental Data Initiative. [https://doi.org/10.6073/pasta/0a0ccafc1337307182e4ce0c348a0d73](https://doi.org/10.6073/pasta/0a0ccafc1337307182e4ce0c348a0d73)
+
+## Glossary
+
+### Full Dataset {#full-glossary}
+```{r full glossary}
+#| echo: false
+
+full_glossary <- create_informant(full) %>%
+  info_tabular(Description = "Biological and physical data quantified at each of the 20 north shore sites in 2017 used to assess spatial patterns in herbivory and explore environmental correlates. Variables include: rates of grazing and browsing, biomass and taxonomic composition of the herbivorous fish community, benthic community composition, productivity of algal turf and of macroalgae, nutrient enrichment, and proximity to the reef crest and deep-water channels.") %>%
+  info_columns(columns = "Site",
+               info = "Site name") %>%
+  info_columns(columns = "Lon",
+               info = "Longitude of site") %>%
+  info_columns(columns = "Lat",
+               info = "Latitude of site") %>%
+  info_columns(columns = "Habitat",
+               info = "Habitat of the site (fringe or midlagoon)") %>%
+  info_columns(columns = "Lagoon",
+               info = "Site lagoon is located within") %>%
+  info_columns(columns = "PercConsumed",
+               info = "Mean browsing rate (percent consumed of 15 cm Sargassum stipe assay in 24 hours)") %>%
+  info_columns(columns = "Sargassum_consumption",
+               info = "Raw mean browsing rate (cm consumed of 15 cm Sargassum stipe assay in 24 hours)") %>%
+  info_columns(columns = "Grazing",
+               info = "Mean grazing rate (percent consumed of turf assays in 3 hours)") %>%
+  info_columns(columns = "Percent_N_June2017",
+               info = "Percent Nitrogen content in Turbinaria ornata tissue collected in June 2017") %>%
+  info_columns(columns = "Herbivore",
+               info = "Total biomass of herbivorous fishes (grams per meters squared)") %>%
+  info_columns(columns = "Browser",
+               info = "Total biomass of browsing herbivorous fishes (grams per meters squared)") %>%
+  info_columns(columns = "Detritivore",
+               info = "Total biomass of detritivorous fishes (grams per meters squared)") %>%
+  info_columns(columns = "Excavator",
+               info = "Total biomass of excavating herbivorous fishes (grams per meters squared)") %>%
+  info_columns(columns = "Grazer",
+               info = "Total biomass of grazing herbivorous fishes (grams per meters squared") %>%
+  info_columns(columns = "Scraper",
+               info = "Total biomass of scraping herbivorous fishes (grams per meters squared)") %>%
+  info_columns(columns = "AFDW_g_3wk",
+               info = "Productivity of turf quantified as ash-free dry weight (AFDW) in grams accumulated in 3 weeks") %>%
+  info_columns(columns = "MacAccumulation_g_8wk",
+               info = "Productivity of macroalgae quantified as damp weight (in grams) of Turbinaria accumulated in 8 weeks") %>%
+  info_columns(columns = "Calcareous_macroalgae",
+               info = "Percent cover of calcareous macroalgae") %>%
+  info_columns(columns = "Coral",
+               info = "Percent cover of stony coral") %>%
+  info_columns(columns = "Fleshy_macroalgae",
+               info = "Percent cover of fleshy macroalgae") %>%
+  info_columns(columns = "Other",
+               info = "Percent cover of 'other' benthic spaceholders") %>%
+  info_columns(columns = "Soft_substrate",
+               info = "Percent cover of soft substrate (sand)") %>%
+  info_columns(columns = "Turf",
+               info = "Percent cover of turf algae") %>%
+  info_columns(columns = "Calcareous_macroalgae_other",
+               info = "Percent cover of unidentified calcareous macroalgae") %>%
+  info_columns(columns = "Stegastes_turf",
+               info = "Percent cover of turf located within Stegastes gardens") %>%
+  info_columns(columns = "Turf_normal",
+               info = "Percent cover of turf (not located in Stegastes gardens or inundated with sediment)") %>%
+  info_columns(columns = "Turf_sediment",
+               info = "Percent cover of turf inundated with sediment") %>%
+  info_columns(columns = "Min_distance_from_crest_m",
+               info = "Minimum distance (in meters) of site from reef crest") %>%
+  info_columns(columns = "Min_distance_from_pass_m",
+               info = "Minimum distance (in meters) of site from reef pass") %>%
+  info_columns(columns = "Min_distance_from_deep_m",
+               info = "Minimum distance (in meters) of site from deep water")
+get_informant_report(full_glossary,
+                     title = NULL)
+```
+
+### Browsing Summary Dataset {#browsing-glossary}
+```{r browsing glossary}
+#| echo: false
+
+browsing_glossary <- create_informant(browsing) %>%
+  info_tabular(Description = "Summary statistics for browsing rate, or percent consumption of 15 cm Sargassum stipe assays after 24 hours, across the 20 north shore sites in 2017.") %>%
+  info_columns(columns = "Site",
+               info = "Site name") %>%
+  info_columns(columns = "Lon",
+               info = "Longitude of site") %>%
+  info_columns(columns = "Lat",
+               info = "Latitude of site") %>%
+  info_columns(columns = "Habitat",
+               info = "Habitat of the site") %>%
+  info_columns(columns = "N",
+               info = "Sample size of browsing assays") %>%
+  info_columns(columns = "Browsing",
+               info = "Mean browsing rate (percent consumed of 15 cm Sargassum stipe assay in 24 hours)") %>%
+  info_columns(columns = "SD",
+               info = "Standard deviation") %>%
+  info_columns(columns = "SE",
+               info = "Standard error") %>%
+  info_columns(columns = "CI",
+               info = "Confidence interval") %>%
+  info_columns(columns = "New_site",
+               info = "New site numbers")
+get_informant_report(browsing_glossary,
+                     title = NULL)
+```
+
+### Grazing Summary Dataset {#grazing-glossary}
+```{r grazing glossary}
+#| echo: false
+
+grazing_glossary <- create_informant(grazing) %>%
+  info_tabular(Description = "Summary statistics for grazing rate, or percent consumption of turf assays after 3 hours, across the 20 north shore sites in 2017.") %>%
+  info_columns(columns = "Site",
+               info = "Site name") %>%
+  info_columns(columns = "Lon",
+               info = "Longitude of site") %>%
+  info_columns(columns = "Lat",
+               info = "Latitude of site") %>%
+  info_columns(columns = "Habitat",
+               info = "Habitat of the site") %>%
+  info_columns(columns = "N",
+               info = "Sample size of grazing assays") %>%
+  info_columns(columns = "Grazing",
+               info = "Mean grazing rate (percent consumed of turf assays in 3 hours)") %>%
+  info_columns(columns = "SD",
+               info = "Standard deviation") %>%
+  info_columns(columns = "SE",
+               info = "Standard error") %>%
+  info_columns(columns = "CI",
+               info = "Confidence interval") %>%
+  info_columns(columns = "New_site",
+               info = "New site numbers")
+get_informant_report(grazing_glossary,
+                     title = NULL)
+```
+
+### Raw Macroalgae Experiment Dataset {#algae-glossary}
+```{r algae glossary}
+#| echo: false
+
+algae_glossary <- create_informant(algae) %>%
+  info_tabular(Description = "Raw data from 10-day macroalgae removal experiment.") %>%
+  info_columns(columns = "timepoint",
+               info = "Sampling timepoint (initial or final)") %>%
+  info_columns(columns = "site",
+               info = "Site name") %>%
+  info_columns(columns = "deploy_date",
+               info = "Deployment date") %>%
+  info_columns(columns = "pull_date",
+               info = "Harvest date (end of experiment)") %>%
+  info_columns(columns = "plot",
+               info = "Unique identifier for each experimental plot") %>%
+  info_columns(columns = "treatment",
+               info = "Experimental treatment of initial macroalgae community (palatable or unpalatable)") %>%
+  info_columns(columns = "density_turb_adult",
+               info = "Density of adult Turbinaria")
+get_informant_report(algae_glossary,
+                     title = NULL)
+```
